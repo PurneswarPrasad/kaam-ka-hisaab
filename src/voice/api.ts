@@ -4,6 +4,7 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { llmToUtterance, LlmLedger } from '../logic/fromLlm';
+import { uploadFileXhr } from './upload';
 
 const SERVER_PORT = 8080;
 
@@ -67,18 +68,21 @@ export type SttResult = { ok: true; text: string; language: string | null } | { 
 export async function transcribe(uri: string): Promise<SttResult> {
   if (API_BASE === null) return { ok: false, keyNotSet: true, message: 'Server not configured (set EXPO_PUBLIC_API_URL).' };
   try {
-    const form = new FormData();
+    let status: number;
+    let j: Record<string, unknown>;
     if (Platform.OS === 'web') {
+      const form = new FormData();
       const blob = await (await fetch(uri)).blob();
       form.append('file', blob, blob.type.includes('mp4') ? 'speech.m4a' : 'speech.webm');
+      const r = await withTimeout(`${API_BASE}/api/stt`, { method: 'POST', body: form }, 30000);
+      status = r.status;
+      j = await r.json().catch(() => ({}));
     } else {
-      // React Native's FormData accepts a { uri, name, type } file descriptor
-      form.append('file', { uri, name: 'speech.m4a', type: 'audio/mp4' } as unknown as Blob);
+      // Phones: XMLHttpRequest, because expo/fetch rejects { uri, name, type } FormData parts
+      ({ status, json: j } = await uploadFileXhr(`${API_BASE}/api/stt`, { uri, name: 'speech.m4a', type: 'audio/mp4' }, 30000));
     }
-    const r = await withTimeout(`${API_BASE}/api/stt`, { method: 'POST', body: form }, 30000);
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) return { ok: true, text: String(j.text ?? ''), language: j.language ?? null };
-    return { ok: false, keyNotSet: j.error === 'key_not_set', message: j.message ?? `Speech server error ${r.status}` };
+    if (status >= 200 && status < 300) return { ok: true, text: String(j.text ?? ''), language: (j.language as string) ?? null };
+    return { ok: false, keyNotSet: j.error === 'key_not_set', message: (j.message as string) ?? `Speech server error ${status}` };
   } catch (e) {
     return { ok: false, keyNotSet: false, message: `Speech server not reachable: ${(e as Error).message}` };
   }
