@@ -1,14 +1,43 @@
-// Talks to the optional helper API. Every call fails soft: no server or no key
-// just means the app keeps using browser speech or typing.
+// Client for the app's own server (/api). Keys never reach the app: the server holds the
+// Sarvam key and the app only sees which services are on. Every call fails soft, so a missing
+// server or key just means on-device voice, typing and the rule-based parser.
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { llmToUtterance, LlmLedger } from '../logic/fromLlm';
 
-const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-/** Web build served by docker: same origin (nginx proxies /api). Phone: set EXPO_PUBLIC_API_URL. */
-export const API_BASE: string | null = fromEnv !== undefined && fromEnv !== '' ? fromEnv.replace(/\/$/, '')
-  : Platform.OS === 'web' ? '' : null;
+const SERVER_PORT = 8080;
 
-export interface Health { reachable: boolean; stt: string | null; llm: string | null }
+/**
+ * Where the server is:
+ *  - EXPO_PUBLIC_API_URL if set (e.g. http://192.168.1.20:8080 or a deployed URL)
+ *  - web build: same origin (the server serves the app and /api together)
+ *  - Expo Go: the computer running `npx expo start`, on port 8080 (from the dev server's host)
+ */
+function resolveApiBase(): string | null {
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
+  if (fromEnv) return fromEnv.replace(/\/$/, '');
+  if (Platform.OS === 'web') {
+    // `npx expo start --web` runs on 8081 without /api; point it at the local server instead
+    if (typeof window !== 'undefined' && window.location.port === '8081') {
+      return `${window.location.protocol}//${window.location.hostname}:${SERVER_PORT}`;
+    }
+    return '';
+  }
+  const host = Constants.expoConfig?.hostUri?.split(':')[0];
+  return host ? `http://${host}:${SERVER_PORT}` : null;
+}
+
+export const API_BASE: string | null = resolveApiBase();
+
+export interface Health {
+  reachable: boolean;
+  stt: string | null;
+  tts: string | null;
+  llm: string | null;
+  models: { stt?: string; tts?: string; llm?: string };
+}
+
+export const NO_SERVER: Health = { reachable: false, stt: null, tts: null, llm: null, models: {} };
 
 async function withTimeout(url: string, init: RequestInit = {}, ms = 3000): Promise<Response> {
   const ctrl = new AbortController();
@@ -21,41 +50,48 @@ async function withTimeout(url: string, init: RequestInit = {}, ms = 3000): Prom
 }
 
 export async function getHealth(): Promise<Health> {
-  if (API_BASE === null) return { reachable: false, stt: null, llm: null };
+  if (API_BASE === null) return NO_SERVER;
   try {
     const r = await withTimeout(`${API_BASE}/api/health`);
-    if (!r.ok) return { reachable: false, stt: null, llm: null };
+    if (!r.ok) return NO_SERVER;
     const j = await r.json();
-    return { reachable: true, stt: j.stt ?? null, llm: j.llm ?? null };
+    return { reachable: true, stt: j.stt ?? null, tts: j.tts ?? null, llm: j.llm ?? null, models: j.models ?? {} };
   } catch {
-    return { reachable: false, stt: null, llm: null };
+    return NO_SERVER;
   }
 }
 
-export type SttResult = { ok: true; text: string } | { ok: false; keyNotSet: boolean; message: string };
+export type SttResult = { ok: true; text: string; language: string | null } | { ok: false; keyNotSet: boolean; message: string };
 
-/** Upload a recording (file URI on phones, blob: URL on web) for transcription. */
+/** Upload a recording (file URI on phones, blob: URL on web) for Sarvam speech-to-text. */
 export async function transcribe(uri: string): Promise<SttResult> {
-  if (API_BASE === null) return { ok: false, keyNotSet: true, message: 'Speech server not configured (EXPO_PUBLIC_API_URL not set).' };
+  if (API_BASE === null) return { ok: false, keyNotSet: true, message: 'Server not configured (set EXPO_PUBLIC_API_URL).' };
   try {
     const form = new FormData();
     if (Platform.OS === 'web') {
       const blob = await (await fetch(uri)).blob();
-      form.append('file', blob, 'speech.webm');
+      form.append('file', blob, blob.type.includes('mp4') ? 'speech.m4a' : 'speech.webm');
     } else {
       // React Native's FormData accepts a { uri, name, type } file descriptor
-      form.append('file', { uri, name: 'speech.m4a', type: 'audio/m4a' } as unknown as Blob);
+      form.append('file', { uri, name: 'speech.m4a', type: 'audio/mp4' } as unknown as Blob);
     }
     const r = await withTimeout(`${API_BASE}/api/stt`, { method: 'POST', body: form }, 30000);
     const j = await r.json().catch(() => ({}));
-    if (r.ok) return { ok: true, text: String(j.text ?? '') };
+    if (r.ok) return { ok: true, text: String(j.text ?? ''), language: j.language ?? null };
     return { ok: false, keyNotSet: j.error === 'key_not_set', message: j.message ?? `Speech server error ${r.status}` };
   } catch (e) {
     return { ok: false, keyNotSet: false, message: `Speech server not reachable: ${(e as Error).message}` };
   }
 }
 
-/** Ask the LLM to restate an utterance the rules could not read. Returns null when unavailable. */
+/** URL of Sarvam Bulbul speech for a Hindi line (streamed MP3), or null without a server. */
+export function ttsUrl(text: string, lang = 'hi-IN'): string | null {
+  if (API_BASE === null) return null;
+  const base = API_BASE || (typeof window !== 'undefined' ? window.location.origin : '');
+  return `${base}/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`;
+}
+
+/** Ask Sarvam-105B to restate an utterance the rules could not fully read. Null when unavailable. */
 export async function llmRestate(text: string): Promise<string | null> {
   if (API_BASE === null || !text.trim()) return null;
   try {

@@ -6,8 +6,9 @@ import { ConvState, Input, initialState, step } from './src/logic/conversation';
 import { noteAsSpeech, noteAsText } from './src/logic/messages';
 import { parseUtterance } from './src/logic/parser';
 import { DEMO_WORKERS, DemoWorker } from './src/demo/workers';
-import { getHealth, Health, llmRestate } from './src/voice/api';
-import { setMuted, speakHindi, stopSpeaking } from './src/voice/speak';
+import { getHealth, Health, llmRestate, NO_SERVER } from './src/voice/api';
+import { needsAiHelp } from './src/logic/aiAssist';
+import { setMuted, setServerVoice, speakHindi, stopSpeaking } from './src/voice/speak';
 import { useVoiceInput } from './src/voice/useVoiceInput';
 import { LedgerCard } from './src/ui/LedgerCard';
 import { MicButton } from './src/ui/MicButton';
@@ -18,14 +19,19 @@ import { C } from './src/ui/theme';
 export default function App() {
   const [conv, setConv] = useState<ConvState>(() => initialState());
   const convRef = useRef(conv);
-  const [health, setHealth] = useState<Health>({ reachable: false, stt: null, llm: null });
+  const [health, setHealth] = useState<Health>(NO_SERVER);
   const [notice, setNotice] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   const [muted, setMute] = useState(false);
   const [demo, setDemo] = useState<{ worker: DemoWorker; index: number } | null>(null);
   const [thinking, setThinking] = useState(false);
 
-  useEffect(() => { void getHealth().then(setHealth); }, []);
+  useEffect(() => {
+    void getHealth().then((h) => {
+      setHealth(h);
+      setServerVoice(!!h.tts);
+    });
+  }, []);
 
   const apply = useCallback((input: Input) => {
     const next = step(convRef.current, input);
@@ -39,8 +45,9 @@ export default function App() {
     setNotice(null);
     let text = raw;
     const cur = convRef.current;
-    // Optional: if the rules understood nothing and an LLM key is set, let the LLM restate it
-    if (text.trim() && cur.stage === 'collect' && health.llm && parseUtterance(text).empty) {
+    // Optional: if the rules clearly missed something and Sarvam-105B is on, let it restate the sentence.
+    // The result still goes through the same read-back and confirmation.
+    if (cur.stage === 'collect' && health.llm && needsAiHelp(text, parseUtterance(text))) {
       setThinking(true);
       text = (await llmRestate(text)) ?? text;
       setThinking(false);
@@ -89,8 +96,9 @@ export default function App() {
     setMute(!muted);
   };
 
-  const voiceHint = voice.mode === 'browser' ? 'Browser speech, Hindi (hi-IN) · no key needed'
-    : voice.mode === 'server' ? `Server speech-to-text (${health.stt}) · tap again to stop`
+  const voiceHint = voice.mode === 'server'
+    ? `Sarvam ${health.models.stt ?? 'speech-to-text'} · stops by itself when you pause`
+    : voice.mode === 'browser' ? 'Browser speech, Hindi (hi-IN) · Sarvam key not set (optional)'
       : 'Voice key not set · type below or use your keyboard mic';
   const demoLine = demo ? demo.worker.lines[demo.index] : undefined;
   const hasLedger = conv.ledger.daysWorked !== undefined || conv.ledger.daysPaid !== undefined || conv.ledger.month !== undefined;
@@ -208,10 +216,13 @@ export default function App() {
 
         <View style={styles.footer}>
           <Text style={styles.footText}>
-            {health.llm ? `🤖 AI extraction on (${health.llm})` : '🧮 Rule-based Hindi parser · AI key not set (optional)'}
-            {' · '}{health.reachable ? 'Helper API connected' : 'Helper API not connected (optional)'}
+            {health.tts ? `🔊 Voice: Sarvam ${health.models.tts ?? 'Bulbul'}` : '🔊 Voice: device text-to-speech'}
+            {' · '}{health.llm ? `🤖 Backup understanding: ${health.llm === 'sarvam' ? `Sarvam ${health.models.llm ?? ''}` : health.llm}` : '🧮 Rule-based Hindi parser'}
+            {!health.reachable ? ' · Server not connected: Sarvam key not set / offline (optional)' : !health.stt ? ' · SARVAM_API_KEY not set (optional)' : ''}
           </Text>
-          <Text style={styles.footText}>🔒 Data stays on this phone. No login. Not connected to any government system. Amounts are approximate.</Text>
+          <Text style={styles.footText}>
+            🔒 No login. Your hisaab stays on this phone. {health.stt ? 'Voice clips are sent to Sarvam AI only to turn them into text. ' : ''}Not connected to any government system. Amounts are approximate.
+          </Text>
         </View>
       </ScrollView>
     </View>

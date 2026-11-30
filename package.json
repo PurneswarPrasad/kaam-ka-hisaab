@@ -8,6 +8,7 @@
     "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",
     "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.16",
     "expo-speech": "~58.0.4",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
@@ -27,10 +28,10 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "export:web": "expo export --platform web --output-dir web-dist",
-    "api": "node server/index.mjs",
+    "api": "node --env-file-if-exists=.env server/index.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "test": "node --import tsx --test tests/*.test.ts",
-    "serve:web": "npm run export:web && STATIC_DIR=web-dist PORT=8080 node server/index.mjs"
+    "serve:web": "expo export --platform web --output-dir web-dist && STATIC_DIR=web-dist node --env-file-if-exists=.env server/index.mjs"
   },
   "private": true,
   "description": "Voice-first wage ledger for rural workers (Wispr hackathon prototype)",

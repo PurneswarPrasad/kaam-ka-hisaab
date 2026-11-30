@@ -5,6 +5,8 @@ import { lateCheck, formatRupees } from '../src/logic/ledger';
 import { buildNote, noteAsText } from '../src/logic/messages';
 import { llmToUtterance } from '../src/logic/fromLlm';
 import { DEMO_WORKERS } from '../src/demo/workers';
+import { needsAiHelp } from '../src/logic/aiAssist';
+import { parseUtterance } from '../src/logic/parser';
 
 test('greets with the main question', () => {
   assert.equal(initialState().reply.hi, 'Bataiye, aapne kitne din kaam kiya aur kitne din ka paisa mila?');
@@ -123,4 +125,40 @@ test('LLM extraction is turned back into a sentence the rules can read', () => {
   assert.equal(s.ledger.daysWorked, 12);
   assert.equal(s.ledger.daysPaid, 8);
   assert.equal(s.ledger.payment.day, 20);
+});
+
+test('LLM flat schema, weeks and amount/wage are handled', () => {
+  const t = llmToUtterance({ month: 10, days_worked: 12, days_paid: 6, worksites: ['talab khodna'] });
+  const s = run([t]);
+  assert.equal(s.ledger.daysWorked, 12);
+  assert.equal(s.ledger.daysPaid, 6);
+  const u = llmToUtterance({ month: 11, days_worked: 12, pay_amount: 1500, wage_rate: 250 });
+  const s2 = run([u]);
+  assert.equal(s2.ledger.daysPaid, 6, 'derived from 1500 / 250');
+  assert.equal(s2.ledger.wageRate, 250);
+  const v = llmToUtterance({ month: 9, days_worked: 10, days_paid: 10, pay_day: 20, pay_month: 10, work_end_day: 14 });
+  const s3 = run([v]);
+  assert.equal(s3.ledger.workEndDay, 14);
+  assert.deepEqual(s3.ledger.payment, { day: 20, month: 10 });
+});
+
+test('AI help is only asked for when the rules miss day counts in a long answer', () => {
+  const ask = (t: string) => needsAiHelp(t, parseUtterance(t));
+  assert.equal(ask('Diwali se pehle wale mahine mein, matlab October, do hafte talab khodne gaya tha, ek hafte ka hi paisa aaya'), true);
+  assert.equal(ask('October mein 12 din kaam kiya, paisa sirf 8 din ka aaya'), false);
+  assert.equal(ask('haan'), false);
+  assert.equal(ask('ek hafte ka'), false);
+  assert.equal(ask('nahi, 20 nahi, 12 tha'), false);
+  for (const w of DEMO_WORKERS) for (const line of w.lines) assert.equal(ask(line), false, `demo stays rule-based: ${line}`);
+});
+
+test('Sarvam STT Devanagari / codemix output is understood', () => {
+  const s = run(['October में 12 दिन काम किया, तालाब पे और सड़क पे, पैसा सिर्फ़ 8 दिन का आया, 20 तारीख़ को।']);
+  assert.equal(s.stage, 'confirm');
+  assert.equal(s.ledger.daysWorked, 12);
+  assert.equal(s.ledger.daysPaid, 8);
+  assert.deepEqual(s.ledger.sites, ['Talab (pond)', 'Sadak (road)']);
+  const t = run(['मोहन जी, सितंबर में 14 तारीख तक 12 दिन काम किया और पैसा 20 अक्टूबर को आया।']);
+  assert.equal(t.ledger.workEndDay, 14);
+  assert.deepEqual(t.ledger.payment, { day: 20, month: 10 });
 });

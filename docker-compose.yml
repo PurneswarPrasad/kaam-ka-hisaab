@@ -1,6 +1,7 @@
 # One command:  docker compose up --build   ->   open http://localhost:8080
-# No keys are needed. Keys in a .env file (see .env.example) only add server
-# speech-to-text and AI extraction; without them the API answers "key_not_set".
+# No keys are needed: the app starts and the full flow works without them.
+# If a .env file next to this file has SARVAM_API_KEY, Docker Compose reads it automatically and
+# the app uses Sarvam speech-to-text, Hindi voice and AI extraction. No .env? Nothing fails.
 services:
   app:
     build: .
@@ -8,8 +9,11 @@ services:
       - "8080:8080"
     environment:
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
-      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-4o-mini-transcribe}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      SARVAM_STT_MODE: ${SARVAM_STT_MODE:-codemix}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v4-flash}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-ritu_hi_conversation}
+      SARVAM_LLM_MODEL: ${SARVAM_LLM_MODEL:-sarvam-105b}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-60}
     restart: unless-stopped

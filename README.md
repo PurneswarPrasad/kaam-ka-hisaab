@@ -10,7 +10,7 @@ The app turns that into a ledger (worked / paid / pending), reads every number b
 
 Built for the Wispr hackathon (Round 2, Livelihoods and small business).
 
-> All workers in the demo are fictional. Amounts are always approximate. The app never says money is officially owed, never files anything and is not connected to any government system. Data stays on the device; there is no login.
+> All workers in the demo are fictional. Amounts are always approximate. The app never says money is officially owed, never files anything and is not connected to any government system. The hisaab stays on the device and there is no login. With a Sarvam key, voice clips go to Sarvam AI only to be turned into text.
 
 ---
 
@@ -20,39 +20,59 @@ Built for the Wispr hackathon (Round 2, Livelihoods and small business).
 docker compose up --build
 ```
 
-Then open **http://localhost:8080** (best in Chrome or Edge, phone-sized window).
+Then open **http://localhost:8080** (Chrome or Edge, phone-sized window works best).
 
-- **No keys needed.** The main screen and the full flow work with no `.env` file.
-- Tap the mic and allow microphone access to speak Hindi (browser speech recognition, `hi-IN`). `localhost` counts as a secure origin, so the mic works there.
-- No mic? Pick a **demo worker** at the bottom of the screen and tap **"▶ Say this line"** to step through the conversation, or type in the text box.
+- **No keys needed.** With no `.env` file the main screen and the whole flow work: browser speech recognition (`hi-IN`) for the mic, the device voice for replies, and the built-in rule-based Hindi parser.
+- **With a Sarvam key** in `.env` (`SARVAM_API_KEY=…`, see `.env.example`), Docker Compose picks it up automatically and the app switches to Sarvam speech-to-text, the Bulbul Hindi voice and Sarvam-105B as a backup for hard sentences. The key stays on the server and is never sent to the app.
+- No mic? Pick a **demo worker** and tap **"▶ Say this line"** to step through the conversation, or type in the text box.
 
-## Run it on a phone (Expo Go)
+## Run it on a Mac without Docker
 
-Needs Node 20+ (tested with Node 24) and the free **Expo Go** app on an Android phone or iPhone, on the same Wi-Fi as your computer.
+Needs Node 22+ (tested with Node 24).
 
 ```bash
 npm install
-npx expo start
+npm run serve:web        # builds the web app and serves app + /api on http://localhost:8080 (reads .env)
 ```
 
-Scan the QR code with Expo Go (Android) or the Camera app (iPhone). Press `w` in the terminal to open the web version instead.
+## Run it on a phone (Expo Go)
 
-On the phone the app speaks Hindi through the phone's own text-to-speech. Expo Go has no built-in speech recognition, so for voice input on a phone either:
+Install **Expo Go** on an Android phone or iPhone, on the same Wi-Fi as the Mac. Use two terminals:
 
-- tap the text box and use the **keyboard's mic** (Gboard / iOS dictation in Hindi) — no key needed, or
-- run the helper API with a speech key (below) and set `EXPO_PUBLIC_API_URL` so the big mic button records and transcribes.
+```bash
+npm run api              # terminal 1: the server on port 8080 (reads SARVAM_API_KEY from .env)
+npx expo start           # terminal 2: scan the QR code with Expo Go (Android) or the Camera app (iPhone)
+```
+
+The phone app finds the server by itself: it uses the address of the Mac running `npx expo start`, port 8080 (e.g. `http://192.168.1.20:8080`). If that doesn't work (different network, `--tunnel` mode, firewall), set it explicitly in `.env` and restart Expo:
+
+```bash
+EXPO_PUBLIC_API_URL=http://<your-mac-lan-ip>:8080     # find the IP with: ipconfig getifaddr en0
+```
+
+On the phone the big mic records with `expo-audio`, stops by itself when you pause, and sends the clip to the server for Sarvam speech-to-text. Replies play in the Sarvam Bulbul voice. Without the server or key, replies use the phone's own Hindi voice and you can type or use the keyboard mic. If macOS asks whether Node may accept incoming connections, click **Allow**.
+
+## Sarvam AI integration
+
+One `SARVAM_API_KEY`, read only by `server/index.mjs`, turns on three things:
+
+| What | Sarvam model / endpoint | How the app uses it | Without the key |
+|---|---|---|---|
+| **Speech-to-text** | Saaras v4 (`saaras:v4`), `POST /speech-to-text`, `mode=codemix`, `language_code=hi-IN`, keyterms like *tarikh, mazdoori, talab, muster roll* | The mic on phones and in every browser. Output is Hindi in Devanagari with English words kept in English, which the parser reads directly. | Browser speech recognition (Chrome/Edge) or keyboard mic + typing |
+| **Hindi voice** | Bulbul v4 Flash (`bulbul:v4-flash`, speaker `ritu_hi_conversation`), `POST /text-to-speech/stream`, MP3 64 kbps | Every reply and the "Play aloud" note. Streamed, so it starts playing in about 1.3 s; repeated lines are cached on the server. | Device text-to-speech (expo-speech / speechSynthesis) |
+| **Backup understanding** | Sarvam-105B (`sarvam-105b`), `POST /v2/chat/completions`, JSON mode, reasoning off | Only when the rule-based parser clearly misses the day counts in a long answer (e.g. *"do hafte talab khodne gaya, ek hafte ka paisa aaya"*). Its answer goes through the same read-back and "Sahi hai?" confirmation; it never writes to the ledger directly. | Rule-based parser only (the app asks a follow-up question) |
+
+App endpoints: `GET /api/health`, `POST /api/stt`, `GET /api/tts?text=…`, `POST /api/extract`. Each one answers `503 {"error":"key_not_set"}` without a key, and the app shows "key not set" instead of failing. `/api/*` is rate-limited per IP (`RATE_LIMIT_PER_MIN`, default 60) to protect credits on a public link. Models and voice can be changed with `SARVAM_STT_MODEL`, `SARVAM_STT_MODE`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` and `SARVAM_LLM_MODEL`.
+
+Privacy: the worker's hisaab stays on the phone. When the key is on, voice clips and reply text go to Sarvam AI only to transcribe or speak them; the app's server stores nothing except an in-memory cache of spoken reply audio.
 
 ## Optional keys (nothing breaks without them)
 
-Copy `.env.example` to `.env` and fill in what you have:
-
-| Variable | What it adds | Without it |
-|---|---|---|
-| `SARVAM_API_KEY` | Server speech-to-text for Indian languages (Sarvam `saaras:v4`). Used by the phone app and by browsers with no speech recognition. | Browser speech (Chrome/Edge) or keyboard mic + typing. The API answers `503 key_not_set` and the app shows "Speech key not set". |
-| `OPENAI_API_KEY` | Speech-to-text fallback (if no Sarvam key) and AI extraction for sentences the rule-based parser can't read. | The built-in rule-based Hindi/Hinglish parser does all extraction. |
-| `EXPO_PUBLIC_API_URL` | Phone only: where the helper API runs, e.g. `http://192.168.1.20:8787`. | Phone uses keyboard mic + typing. |
-
-To run the helper API without Docker: `npm run api` (listens on port 8787).
+| Variable | What it adds |
+|---|---|
+| `SARVAM_API_KEY` | Sarvam speech-to-text, Bulbul Hindi voice and Sarvam-105B backup (above). |
+| `OPENAI_API_KEY` | Used only if there is no Sarvam key: speech-to-text and AI extraction fallback. |
+| `EXPO_PUBLIC_API_URL` | Phone only: where the server runs, if the automatic address doesn't work. This value is public, so never put a key in it. |
 
 ## How it works
 
@@ -60,8 +80,8 @@ To run the helper API without Docker: `npm run api` (listens on port 8787).
  mic / typing / demo line
           │
           ▼
- speech-to-text ── browser Web Speech API (hi-IN, no key)
-          │       └ or helper API → Sarvam / OpenAI (optional key)
+ speech-to-text ── Sarvam Saaras v4 via the server (if SARVAM_API_KEY is set)
+          │       └ or browser Web Speech API (hi-IN, no key) / keyboard mic
           ▼
  rule-based parser (src/logic/parser.ts)
    Hindi number words (baarah=12, bees=20, aath=8, do=2, dus=10, chaudah=14 …),
@@ -72,8 +92,9 @@ To run the helper API without Docker: `npm run api` (listens on port 8787).
  conversation state machine (src/logic/conversation.ts)
    collect → (misheard-number check) → read back & confirm → daily wage → summary note
           │
+          │      (Sarvam-105B restates hard sentences, only if the key is set)
           ▼
- Hindi voice reply (expo-speech / speechSynthesis) + same text on screen
+ Hindi voice reply: Sarvam Bulbul (if key) or device voice + same text on screen
 ```
 
 ### The conversation
@@ -120,11 +141,12 @@ src/logic/parser.ts        rule-based understanding of an utterance
 src/logic/conversation.ts  the voice flow as a pure state machine
 src/logic/ledger.ts        pending days, 15-day rule, compensation
 src/logic/messages.ts      everything the app says (Hinglish, Devanagari, English) and the note
-src/logic/fromLlm.ts       optional LLM output → sentence for the same parser
-src/voice/                 speech recognition, text-to-speech, helper API client
+src/logic/fromLlm.ts       Sarvam-105B output → sentence for the same parser
+src/logic/aiAssist.ts      when to ask the AI for help
+src/voice/                 recording + Sarvam STT, Bulbul / device voice, server client
 src/ui/                    mic button, ledger card, number pad, note card
 src/demo/workers.ts        the three fictional demo workers
-server/index.mjs           serves the web build and the optional helper API (no dependencies)
+server/index.mjs           serves the web build + /api (Sarvam STT, TTS, LLM); no dependencies
 docker-compose.yml         one service: builds the web app, serves it + /api on :8080
 Dockerfile                 multi-stage: expo export → node server
 ```
