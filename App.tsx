@@ -97,7 +97,7 @@ export default function App() {
   };
 
   const voiceHint = voice.mode === 'server'
-    ? `Sarvam ${health.models.stt ?? 'speech-to-text'} · stops by itself when you pause`
+    ? ''
     : voice.mode === 'browser' ? 'Browser speech, Hindi (hi-IN) · Sarvam key not set (optional)'
       : 'Voice key not set · type below or use your keyboard mic';
   const demoLine = demo ? demo.worker.lines[demo.index] : undefined;
@@ -110,7 +110,7 @@ export default function App() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.brand}>Kaam Ka Hisaab</Text>
-            <Text style={styles.tag}>काम का हिसाब · Speak your workdays, find your missing wages</Text>
+            <Text style={styles.tag}>Speak your workdays, find your missing wages</Text>
           </View>
           <Pressable onPress={toggleMute} style={styles.iconBtn} accessibilityLabel={muted ? 'Unmute voice' : 'Mute voice'}>
             <Text style={{ fontSize: 22 }}>{muted ? '🔇' : '🔊'}</Text>
@@ -193,7 +193,7 @@ export default function App() {
         </View>
 
         <View style={styles.history}>
-          {conv.history.slice(-8).map((t, i) => (
+          {conv.history.filter((t) => t.who === 'worker').slice(-6).map((t, i) => (
             <Text key={i} style={[styles.turn, t.who === 'worker' && styles.turnWorker]}>
               {t.who === 'app' ? '📱 ' : '🧑🏽 '}{t.text}
             </Text>
@@ -215,11 +215,14 @@ export default function App() {
         )}
 
         <View style={styles.footer}>
-          <Text style={styles.footText}>
-            {health.tts ? `🔊 Voice: Sarvam ${health.models.tts ?? 'Bulbul'}` : '🔊 Voice: device text-to-speech'}
-            {' · '}{health.llm ? `🤖 Backup understanding: ${health.llm === 'sarvam' ? `Sarvam ${health.models.llm ?? ''}` : health.llm}` : '🧮 Rule-based Hindi parser'}
-            {!health.reachable ? ' · Server not connected: Sarvam key not set / offline (optional)' : !health.stt ? ' · SARVAM_API_KEY not set (optional)' : ''}
-          </Text>
+          {/* Only shown when a key-based feature is off, as the hackathon requires */}
+          {(!health.reachable || !health.stt || !health.tts) && (
+            <Text style={styles.footText} testID="key-status">
+              {!health.reachable
+                ? '⚠️ Server not connected: Sarvam key not set / offline (optional) · using device voice and the built-in parser'
+                : '⚠️ SARVAM_API_KEY not set (optional) · using device voice and the built-in parser'}
+            </Text>
+          )}
           <Text style={styles.footText}>
             🔒 No login. Your hisaab stays on this phone. {health.stt ? 'Voice clips are sent to Sarvam AI only to turn them into text. ' : ''}Not connected to any government system. Amounts are approximate.
           </Text>

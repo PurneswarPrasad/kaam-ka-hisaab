@@ -33,7 +33,7 @@ export function MicButton({ listening, busy, onPress, hint }: Props) {
         </Pressable>
       </Animated.View>
       <Text style={styles.label}>{listening ? 'Sun raha hoon… / Listening' : 'Dabaiye aur boliye'}</Text>
-      <Text style={styles.hint}>{hint}</Text>
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
 }
