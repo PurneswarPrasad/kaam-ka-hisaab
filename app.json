@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Kaam Ka Hisaab",
+    "slug": "kaam-ka-hisaab",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Kaam Ka Hisaab listens when you tap the mic so you can tell it your work days."
+      }
+    },
+    "android": {
+      "package": "in.kaamkahisaab.app",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "Kaam Ka Hisaab",
+      "shortName": "Kaam Ka Hisaab",
+      "themeColor": "#0F6E5A",
+      "backgroundColor": "#FFF8EE"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Kaam Ka Hisaab listens when you tap the mic so you can tell it your work days."
+        }
+      ],
+      "expo-asset"
+    ]
+  }
+}

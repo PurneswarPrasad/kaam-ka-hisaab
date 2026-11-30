@@ -1,0 +1,15 @@
+# One command:  docker compose up --build   ->   open http://localhost:8080
+# No keys are needed. Keys in a .env file (see .env.example) only add server
+# speech-to-text and AI extraction; without them the API answers "key_not_set".
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
+      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-4o-mini-transcribe}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    restart: unless-stopped

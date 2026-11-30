@@ -1,0 +1,15 @@
+export const C = {
+  bg: '#FFF8EE',
+  card: '#FFFFFF',
+  ink: '#1F2933',
+  sub: '#5B6670',
+  brand: '#0F6E5A',
+  brandDark: '#0A4F41',
+  worked: '#1F4E79',
+  paid: '#1E8E3E',
+  pending: '#D93025',
+  late: '#E37400',
+  line: '#E8DCCB',
+  mic: '#0F6E5A',
+  micLive: '#D93025',
+};

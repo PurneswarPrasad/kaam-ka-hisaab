@@ -1,0 +1,10 @@
+{
+  "name": "kaam-ka-hisaab-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional speech-to-text and AI extraction helper for Kaam Ka Hisaab. No dependencies.",
+  "type": "module",
+  "main": "index.mjs",
+  "scripts": { "start": "node index.mjs" },
+  "license": "MIT"
+}
