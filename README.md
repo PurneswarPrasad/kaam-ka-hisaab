@@ -16,7 +16,12 @@ Built for the Wispr hackathon (Round 2, Livelihoods and small business).
 
 ## Run it with one command (judges)
 
+Needs Docker (Docker Desktop on Mac/Windows, or Docker Engine + Compose on Linux). Works on Intel and Apple Silicon.
+
 ```bash
+git clone <this-repo-url> kaam-ka-hisaab
+cd kaam-ka-hisaab
+cp .env.example .env     # optional: add SARVAM_API_KEY=... to turn on Sarvam voice; skip this for the no-key run
 docker compose up --build
 ```
 
@@ -24,6 +29,7 @@ Then open **http://localhost:8080** (Chrome or Edge, phone-sized window works be
 
 - **No keys needed.** With no `.env` file the main screen and the whole flow work: browser speech recognition (`hi-IN`) for the mic, the device voice for replies, and the built-in rule-based Hindi parser.
 - **With a Sarvam key** in `.env` (`SARVAM_API_KEY=…`, see `.env.example`), Docker Compose picks it up automatically and the app switches to Sarvam speech-to-text, the Bulbul Hindi voice and Sarvam-105B as a backup for hard sentences. The key stays on the server and is never sent to the app.
+- Port 8080 busy (for example `npm run api` is running)? Stop that first. Stop the app with `Ctrl+C` or `docker compose down`.
 - No mic? Pick a **demo worker** and tap **"▶ Say this line"** to step through the conversation, or type in the text box.
 
 ## Run it on a Mac without Docker
