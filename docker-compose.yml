@@ -14,6 +14,5 @@ services:
       SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v4-flash}
       SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-ritu_hi_conversation}
       SARVAM_LLM_MODEL: ${SARVAM_LLM_MODEL:-sarvam-105b}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-60}
     restart: unless-stopped

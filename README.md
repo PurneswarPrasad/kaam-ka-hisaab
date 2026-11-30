@@ -77,7 +77,6 @@ Privacy: the worker's hisaab stays on the phone. When the key is on, voice clips
 | Variable | What it adds |
 |---|---|
 | `SARVAM_API_KEY` | Sarvam speech-to-text, Bulbul Hindi voice and Sarvam-105B backup (above). |
-| `OPENAI_API_KEY` | Used only if there is no Sarvam key: speech-to-text and AI extraction fallback. |
 | `EXPO_PUBLIC_API_URL` | Phone only: where the server runs, if the automatic address doesn't work. This value is public, so never put a key in it. |
 
 ## How it works

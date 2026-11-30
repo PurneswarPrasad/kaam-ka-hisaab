@@ -1,6 +1,6 @@
 // Kaam Ka Hisaab server. Zero dependencies (Node 20+).
 //  1. Serves the web build of the app (STATIC_DIR; used by docker compose and `npm run serve:web`).
-//  2. Optional voice/AI helper API backed by Sarvam AI (OpenAI as a secondary fallback):
+//  2. Optional voice/AI helper API backed by Sarvam AI:
 //       GET  /api/health          which services are configured (never returns keys)
 //       POST /api/stt             audio -> Hindi transcript      (Sarvam Saaras v4, codemix)
 //       GET  /api/tts?text=…      Hindi text -> streamed MP3     (Sarvam Bulbul)
@@ -14,7 +14,6 @@ import path from 'node:path';
 const env = (k, d = '') => (process.env[k] ?? '').trim() || d;
 const PORT = Number(env('PORT', '8080'));
 const SARVAM_API_KEY = env('SARVAM_API_KEY');
-const OPENAI_API_KEY = env('OPENAI_API_KEY');
 const CFG = {
   sttModel: env('SARVAM_STT_MODEL', 'saaras:v4'),
   sttMode: env('SARVAM_STT_MODE', 'codemix'),
@@ -23,8 +22,6 @@ const CFG = {
   ttsSpeaker: env('SARVAM_TTS_SPEAKER', 'ritu_hi_conversation'),
   ttsPace: Number(env('SARVAM_TTS_PACE', '0.95')),
   llmModel: env('SARVAM_LLM_MODEL', 'sarvam-105b'),
-  openaiStt: env('OPENAI_STT_MODEL', 'gpt-4o-mini-transcribe'),
-  openaiModel: env('OPENAI_MODEL', 'gpt-4o-mini'),
 };
 const SARVAM = 'https://api.sarvam.ai';
 const MAX_BODY = 8 * 1024 * 1024;
@@ -34,9 +31,9 @@ const STATIC_DIR = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR)
 /** Words the speech model should expect (Saaras v4 keyterm prompting). */
 const KEYTERMS = ['tarikh', 'mazdoori', 'talab', 'sadak', 'nahar', 'muster roll', 'panchayat', 'hafte', 'baaki', 'paisa'];
 
-const sttProvider = () => (SARVAM_API_KEY ? 'sarvam' : OPENAI_API_KEY ? 'openai' : null);
+const sttProvider = () => (SARVAM_API_KEY ? 'sarvam' : null);
 const ttsProvider = () => (SARVAM_API_KEY ? 'sarvam' : null);
-const llmProvider = () => (SARVAM_API_KEY ? 'sarvam' : OPENAI_API_KEY ? 'openai' : null);
+const llmProvider = () => (SARVAM_API_KEY ? 'sarvam' : null);
 
 class HttpError extends Error {
   constructor(status, message, code = 'failed') { super(message); this.status = status; this.code = code; }
@@ -138,7 +135,7 @@ async function upstreamError(provider, r) {
   return new HttpError(502, `${provider} error ${r.status}: ${text}`, r.status === 429 ? 'rate_limited' : 'upstream_failed');
 }
 
-// ---------- Sarvam / OpenAI calls ----------
+// ---------- Sarvam calls ----------
 /**
  * Sarvam checks the MIME type strictly: "audio/webm;codecs=opus" and "audio/m4a" are rejected,
  * while "audio/webm" and "audio/mp4" work. Browsers and phones send all sorts, so normalise.
@@ -162,26 +159,16 @@ async function transcribe(file) {
   const audio = normaliseAudio(file);
   const form = new FormData();
   form.append('file', audio.blob, audio.name);
-  if (SARVAM_API_KEY) {
-    form.append('model', CFG.sttModel);
-    form.append('mode', CFG.sttMode);
-    form.append('language_code', CFG.sttLanguage);
-    if (CFG.sttModel === 'saaras:v4') form.append('keyterms', JSON.stringify(KEYTERMS));
-    const r = await fetch(`${SARVAM}/speech-to-text`, {
-      method: 'POST', headers: { 'api-subscription-key': SARVAM_API_KEY }, body: form,
-    });
-    if (!r.ok) throw await upstreamError('Sarvam', r);
-    const j = await r.json();
-    return { text: j.transcript || '', language: j.language_code ?? null, provider: `sarvam ${CFG.sttModel}` };
-  }
-  form.append('model', CFG.openaiStt);
-  form.append('language', 'hi');
-  const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-    method: 'POST', headers: { authorization: `Bearer ${OPENAI_API_KEY}` }, body: form,
+  form.append('model', CFG.sttModel);
+  form.append('mode', CFG.sttMode);
+  form.append('language_code', CFG.sttLanguage);
+  if (CFG.sttModel === 'saaras:v4') form.append('keyterms', JSON.stringify(KEYTERMS));
+  const r = await fetch(`${SARVAM}/speech-to-text`, {
+    method: 'POST', headers: { 'api-subscription-key': SARVAM_API_KEY }, body: form,
   });
-  if (!r.ok) throw await upstreamError('OpenAI', r);
+  if (!r.ok) throw await upstreamError('Sarvam', r);
   const j = await r.json();
-  return { text: j.text || '', language: 'hi', provider: `openai ${CFG.openaiStt}` };
+  return { text: j.transcript || '', language: j.language_code ?? null, provider: `sarvam ${CFG.sttModel}` };
 }
 
 /** Stream Bulbul speech straight to the client while keeping a copy for the cache. */
@@ -230,27 +217,17 @@ function parseJsonLoose(s) {
 
 async function extract(text) {
   const messages = [{ role: 'system', content: EXTRACT_PROMPT }, { role: 'user', content: String(text).slice(0, 1000) }];
-  if (SARVAM_API_KEY) {
-    const r = await fetch(`${SARVAM}/v2/chat/completions`, {
-      method: 'POST',
-      headers: { 'api-subscription-key': SARVAM_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: CFG.llmModel, messages, temperature: 0, max_tokens: 400,
-        reasoning_effort: null, response_format: { type: 'json_object' },
-      }),
-    });
-    if (!r.ok) throw await upstreamError('Sarvam', r);
-    const j = await r.json();
-    return { data: parseJsonLoose(j.choices?.[0]?.message?.content), provider: `sarvam ${CFG.llmModel}` };
-  }
-  const r = await fetch('https://api.openai.com/v1/chat/completions', {
+  const r = await fetch(`${SARVAM}/v2/chat/completions`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${OPENAI_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: CFG.openaiModel, messages, temperature: 0, response_format: { type: 'json_object' } }),
+    headers: { 'api-subscription-key': SARVAM_API_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: CFG.llmModel, messages, temperature: 0, max_tokens: 400,
+      reasoning_effort: null, response_format: { type: 'json_object' },
+    }),
   });
-  if (!r.ok) throw await upstreamError('OpenAI', r);
+  if (!r.ok) throw await upstreamError('Sarvam', r);
   const j = await r.json();
-  return { data: parseJsonLoose(j.choices?.[0]?.message?.content), provider: `openai ${CFG.openaiModel}` };
+  return { data: parseJsonLoose(j.choices?.[0]?.message?.content), provider: `sarvam ${CFG.llmModel}` };
 }
 
 // ---------- routes ----------
